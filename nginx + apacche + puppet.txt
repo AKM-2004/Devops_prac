@@ -1,0 +1,209 @@
+On Puppet Master:
+sudo hostnamectl set-hostname puppetmaster
+
+On Puppet Agent:
+sudo hostnamectl set-hostname puppet-agent
+
+2️⃣ Add Host Entries (Both Master & Agent)
+
+Edit:
+
+sudo nano /etc/hosts
+
+
+Add these (replace IPs with your actual ones):
+
+172.31.X.X   puppet puppetmaster puppetmaster.ec2.internal
+172.31.Y.Y   puppet-agent
+
+
+Test from Agent:
+
+ping puppet
+
+3️⃣ Install Puppet Repo (Both Machines)
+wget https://apt.puppet.com/puppet8-release-focal.deb
+sudo dpkg -i puppet8-release-focal.deb
+sudo apt update
+
+4️⃣ Install Puppet Master
+sudo apt install puppetserver -y
+
+
+Optional memory tuning:
+
+sudo sed -i 's/2g/512m/' /etc/default/puppetserver
+
+
+Start service:
+
+sudo systemctl enable --now puppetserver
+
+5️⃣ Install Puppet Agent
+sudo apt install puppet-agent -y
+
+
+Restart service:
+
+sudo systemctl restart puppet
+
+6️⃣ Configure Puppet Agent
+
+Edit config:
+
+sudo nano /etc/puppetlabs/puppet/puppet.conf
+
+
+Add:
+
+[main]
+certname = puppet-agent
+server = puppet
+environment = production
+
+
+Remove old SSL (first time only):
+
+sudo rm -rf /etc/puppetlabs/puppet/ssl
+
+7️⃣ Generate CSR From Agent
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+8️⃣ Approve Certificate on Master
+
+List:
+
+sudo /opt/puppetlabs/bin/puppetserver ca list
+
+
+Sign:
+
+sudo /opt/puppetlabs/bin/puppetserver ca sign --certname puppet-agent
+
+9️⃣ Run Agent Again
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+If no errors → communication successful.
+
+🧱 DEPLOY WEBSERVER BASED ON OS USING FACTER
+
+We now create a complete Puppet module that detects OS using facter.
+
+🔟 Create Module Folder Structure (on Master)
+sudo mkdir -p /etc/puppetlabs/code/environments/production/modules/webserver/{manifests,files}
+
+1️⃣1️⃣ Create HTML Files
+Ubuntu/Apache Page:
+sudo nano /etc/puppetlabs/code/environments/production/modules/webserver/files/ubuntu_index.html
+
+
+Paste:
+
+<h1>Apache Running on Ubuntu/Debian — Managed by Puppet</h1>
+
+CentOS/NGINX Page:
+sudo nano /etc/puppetlabs/code/environments/production/modules/webserver/files/centos_index.html
+
+
+Paste:
+
+<h1>NGINX Running on CentOS/RHEL — Managed by Puppet</h1>
+
+1️⃣2️⃣ Create Module Manifest
+sudo nano /etc/puppetlabs/code/environments/production/modules/webserver/manifests/init.pp
+
+
+Paste:
+
+class webserver {
+
+  $os_family = $facts['os']['family']
+
+  if $os_family == 'Debian' {
+
+    package { 'apache2':
+      ensure => installed,
+    }
+
+    file { '/var/www/html/index.html':
+      ensure  => file,
+      source  => 'puppet:///modules/webserver/ubuntu_index.html',
+      owner   => 'www-data',
+      group   => 'www-data',
+      mode    => '0644',
+      require => Package['apache2'],
+    }
+
+    service { 'apache2':
+      ensure => running,
+      enable => true,
+      require => File['/var/www/html/index.html'],
+    }
+
+  } elsif $os_family == 'RedHat' {
+
+    package { 'nginx':
+      ensure => installed,
+    }
+
+    file { '/usr/share/nginx/html/index.html':
+      ensure  => file,
+      source  => 'puppet:///modules/webserver/centos_index.html',
+      owner   => 'nginx',
+      group   => 'nginx',
+      mode    => '0644',
+      require => Package['nginx'],
+    }
+
+    service { 'nginx':
+      ensure => running,
+      enable => true,
+      require => File['/usr/share/nginx/html/index.html'],
+    }
+
+  } else {
+    notify { "Unsupported OS detected": }
+  }
+}
+
+1️⃣3️⃣ Include Module in site.pp
+
+Edit:
+
+sudo nano /etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Add:
+
+node default {
+  include webserver
+}
+
+1️⃣4️⃣ Apply Configuration on Agent
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+Expected final output:
+
+Package[apache2]/ensure: created (Ubuntu)
+OR
+Package[nginx]/ensure: created (CentOS)
+
+File[...] created
+Service[...] running
+Applied catalog successfully
+
+1️⃣5️⃣ Verify
+On Ubuntu Agent:
+systemctl status apache2
+cat /var/www/html/index.html
+
+On CentOS Agent:
+systemctl status nginx
+cat /usr/share/nginx/html/index.html
+
+
+Browser test:
+
+http://<AGENT_PUBLIC_IP>

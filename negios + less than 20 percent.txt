@@ -1,0 +1,193 @@
+🟦 📍 STEP 1 — Install Nagios Core (Monitoring Server)
+
+Run these commands on the server where Nagios will be installed.
+
+1️⃣ Update the System
+sudo apt update && sudo apt upgrade -y
+
+2️⃣ Install Required Packages
+sudo apt install apache2 php libapache2-mod-php php-gd build-essential unzip wget -y
+
+3️⃣ Add Nagios User
+sudo useradd nagios
+sudo groupadd nagcmd
+sudo usermod -a -G nagcmd nagios
+sudo usermod -a -G nagcmd www-data
+
+4️⃣ Download & Extract Nagios
+cd /tmp
+wget https://assets.nagios.com/downloads/nagioscore/releases/nagios-4.5.3.tar.gz
+tar -xzf nagios-4.5.3.tar.gz
+cd nagios-4.5.3
+
+5️⃣ Compile & Install
+./configure --with-command-group=nagcmd
+make all
+sudo make install
+sudo make install-commandmode
+sudo make install-init
+sudo make install-config
+sudo make install-webconf
+
+6️⃣ Set Nagios Web Login Password
+sudo htpasswd -c /usr/local/nagios/etc/htpasswd.users nagiosadmin
+
+7️⃣ Restart Apache
+sudo systemctl restart apache2
+
+🟦 📍 STEP 2 — Install Nagios Plugins
+cd /tmp
+wget https://nagios-plugins.org/download/nagios-plugins-2.4.6.tar.gz
+tar -xzf nagios-plugins-2.4.6.tar.gz
+cd nagios-plugins-2.4.6
+./configure --with-nagios-user=nagios --with-nagios-group=nagcmd
+make
+sudo make install
+
+🟦 📍 STEP 3 — Start Nagios Service
+sudo systemctl enable nagios
+sudo systemctl start nagios
+
+
+💻 Access from browser:
+
+http://<Nagios_Server_IP>/nagios
+
+
+Login as:
+
+Username: nagiosadmin
+Password: (the one you set)
+
+🟦 📍 STEP 4 — Install NRPE on Remote Server
+
+Run these commands ON THE REMOTE SERVER YOU WANT TO MONITOR.
+
+1️⃣ Install NRPE & Plugins
+sudo apt update
+sudo apt install nagios-nrpe-server nagios-plugins -y
+
+2️⃣ Allow Nagios server in NRPE config
+sudo nano /etc/nagios/nrpe.cfg
+
+
+Find the line:
+
+allowed_hosts=127.0.0.1
+
+
+Change to:
+
+allowed_hosts=127.0.0.1,<Nagios_Server_IP>
+
+3️⃣ Restart NRPE
+sudo systemctl restart nagios-nrpe-server
+
+🟦 📍 STEP 5 — Create Custom Disk Check Script
+
+Still on remote server:
+
+sudo nano /usr/local/nagios/libexec/check_disk_custom.py
+
+
+Paste:
+
+#!/usr/bin/env python3
+import shutil
+import sys
+
+warning_threshold = 20  # warning if free <20%
+critical_threshold = 10  # critical if free <10%
+
+total, used, free = shutil.disk_usage("/")
+
+free_percent = (free / total) * 100
+
+if free_percent < critical_threshold:
+    print(f"CRITICAL - Free disk space {free_percent:.2f}%")
+    sys.exit(2)
+elif free_percent < warning_threshold:
+    print(f"WARNING - Free disk space {free_percent:.2f}%")
+    sys.exit(1)
+else:
+    print(f"OK - Free disk space {free_percent:.2f}%")
+    sys.exit(0)
+
+
+Make executable:
+
+sudo chmod +x /usr/local/nagios/libexec/check_disk_custom.py
+
+🟦 📍 STEP 6 — Register Command in NRPE
+
+Edit NRPE config:
+
+sudo nano /etc/nagios/nrpe.cfg
+
+
+Add this line at the bottom:
+
+command[check_custom_disk]=/usr/local/nagios/libexec/check_disk_custom.py
+
+
+Restart NRPE:
+
+sudo systemctl restart nagios-nrpe-server
+
+🟦 📍 STEP 7 — Add Service in Nagios (Monitoring Server)
+
+Create file:
+
+sudo nano /usr/local/nagios/etc/servers/remote-host.cfg
+
+
+Add:
+
+define host{
+    use                     linux-server
+    host_name               remote-host
+    alias                   Remote Linux Machine
+    address                 <REMOTE_SERVER_IP>
+}
+
+define service{
+    use                     generic-service
+    host_name               remote-host
+    service_description     Custom Disk Space Check
+    check_command           check_nrpe!check_custom_disk
+}
+
+🟦 📍 STEP 8 — Validate & Restart Nagios
+
+Check syntax:
+
+sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
+
+
+Restart:
+
+sudo systemctl restart nagios
+
+🟦 📍 STEP 9 — Test Alert
+
+Make disk intentionally full:
+
+dd if=/dev/zero of=/tmp/bigfile bs=1M count=500
+
+
+Refresh Nagios UI → Status becomes:
+
+⚠ WARNING (<20%)
+❌ CRITICAL (<10%)
+
+Remove file to restore:
+
+rm /tmp/bigfile
+
+🎉 FINAL — You Have Successfully:
+Task	Status
+Installed Nagios Core	✅
+Installed plugins & NRPE	✅
+Created a custom disk plugin	✅
+Integrated into Nagios	✅
+Triggered alerts	✅

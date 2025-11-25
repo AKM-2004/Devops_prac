@@ -1,0 +1,184 @@
+🧩 FULL WORKING SETUP — START TO FINISH
+1️⃣ Set Hostnames
+Puppet Master:
+sudo hostnamectl set-hostname puppetmaster
+
+Puppet Agent:
+sudo hostnamectl set-hostname puppet-agent
+
+2️⃣ Configure Hosts File (BOTH Machines)
+
+Edit:
+
+sudo nano /etc/hosts
+
+
+Add:
+
+172.31.X.X   puppet puppetmaster puppetmaster.ec2.internal
+172.31.Y.Y   puppet-agent
+
+
+(Replace X.X and Y.Y with your actual private IPs.)
+
+Test from Agent:
+
+ping puppet
+
+
+Should reply.
+
+3️⃣ Install Puppet Repo (Both Machines)
+wget https://apt.puppet.com/puppet8-release-focal.deb
+sudo dpkg -i puppet8-release-focal.deb
+sudo apt update
+
+4️⃣ Install Puppet Master
+sudo apt install puppetserver -y
+
+
+Optional (reduce memory use):
+
+sudo sed -i 's/2g/512m/' /etc/default/puppetserver
+
+
+Start & enable:
+
+sudo systemctl enable --now puppetserver
+
+
+Check:
+
+sudo systemctl status puppetserver
+
+5️⃣ Install Puppet Agent
+sudo apt install puppet-agent -y
+
+
+Restart agent service:
+
+sudo systemctl restart puppet
+
+6️⃣ Configure Puppet Agent
+
+Edit config:
+
+sudo nano /etc/puppetlabs/puppet/puppet.conf
+
+
+Add:
+
+[main]
+certname = puppet-agent
+server = puppet
+environment = production
+
+
+Clear SSL (important the first time):
+
+sudo rm -rf /etc/puppetlabs/puppet/ssl
+
+7️⃣ Request Certificate from Agent
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+You should see:
+
+Certificate request sent to server
+
+8️⃣ Approve Certificate on Master
+
+List pending certificates:
+
+sudo /opt/puppetlabs/bin/puppetserver ca list
+
+
+Sign it:
+
+sudo /opt/puppetlabs/bin/puppetserver ca sign --certname puppet-agent
+
+9️⃣ Run Puppet Agent Again
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+Should return no errors.
+
+🛠 DEPLOY APACHE + WEBPAGE (Using only site.pp)
+🔟 Create or Edit Manifest File
+
+Path:
+
+/etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Open it:
+
+sudo nano /etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Paste:
+
+node default {
+
+  # Install Apache web server
+  package { 'apache2':
+    ensure => installed,
+  }
+
+  # Create a webpage
+  file { '/var/www/html/index.html':
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    content => @("EOF")
+      <html>
+      <head><title>Puppet Automated Web Deployment</title></head>
+      <body>
+        <h1>Apache Installed Automatically By Puppet 🚀</h1>
+      </body>
+      </html>
+      EOF
+    require => Package['apache2'],
+  }
+
+  # Start & enable apache2 service
+  service { 'apache2':
+    ensure => running,
+    enable => true,
+    require => File['/var/www/html/index.html'],
+  }
+
+}
+
+
+Save → Exit.
+
+1️⃣1️⃣ Apply Manifest on Agent
+
+Run:
+
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+Expected output:
+
+Package[apache2]/ensure: created
+File[/var/www/html/index.html]/ensure: created
+Service[apache2]/ensure: running
+Applied catalog successfully
+
+1️⃣2️⃣ Verify Deployment
+
+On the Agent:
+
+cat /var/www/html/index.html
+systemctl status apache2
+
+
+Browser test using Agent IP:
+
+http://<AGENT_PUBLIC_IP>
+
+
+You should see your Puppet-generated webpage.

@@ -1,0 +1,139 @@
+📁 Final Working Ansible Setup (With Exact Paths)
+✅ 1️⃣ Install Ansible (Control Node)
+sudo apt update
+sudo apt install ansible -y
+
+✅ 2️⃣ Setup SSH Authentication
+
+Generate SSH key:
+
+ssh-keygen -t rsa
+
+
+Copy key to managed node:
+
+ssh-copy-id ubuntu@<REMOTE_SERVER_IP>
+
+
+Test access:
+
+ssh ubuntu@<REMOTE_SERVER_IP>
+
+✅ 3️⃣ Create Project Directory
+mkdir ~/ansible-web
+cd ~/ansible-web
+
+✅ 4️⃣ Create Inventory File
+
+📄 Path:
+
+~/ansible-web/inventory.ini
+
+
+Content:
+
+[webservers]
+<REMOTE_SERVER_IP> ansible_user=ubuntu ansible_python_interpreter=/usr/bin/python3
+
+✅ 5️⃣ Create the Role
+ansible-galaxy init ~/ansible-web/roles/webserver
+
+
+This creates:
+
+~/ansible-web/roles/webserver/
+
+📁 Role Structure (Correct and Ready)
+~/ansible-web/
+├── inventory.ini
+├── deploy.yml
+└── roles/
+    └── webserver/
+        ├── tasks/main.yml
+        ├── handlers/main.yml
+        ├── templates/index.html.j2
+        ├── files/
+        ├── vars/
+        ├── defaults/
+        ├── meta/
+        └── README.md
+
+📌 FILE CONTENTS (Place Exactly as Shown)
+📄 Main Playbook
+
+Path:
+
+~/ansible-web/deploy.yml
+
+---
+- name: Deploy Apache Web Server
+  hosts: webservers
+  become: yes
+
+  roles:
+    - webserver
+
+📄 Role Tasks
+
+Path:
+
+~/ansible-web/roles/webserver/tasks/main.yml
+
+---
+- name: Update apt
+  apt:
+    update_cache: yes
+
+- name: Install Apache2
+  apt:
+    name: apache2
+    state: present
+
+- name: Copy webpage
+  template:
+    src: index.html.j2
+    dest: /var/www/html/index.html
+  notify: restart apache
+
+- name: Ensure Apache Running
+  service:
+    name: apache2
+    state: started
+    enabled: yes
+
+📄 Template File
+
+Path:
+
+~/ansible-web/roles/webserver/templates/index.html.j2
+
+<html>
+  <head>
+    <title>Apache Server</title>
+  </head>
+  <body style="text-align:center;">
+    <h1>Welcome to {{ ansible_hostname }} Web Server 🚀</h1>
+  </body>
+</html>
+
+📄 Handler File
+
+Path:
+
+~/ansible-web/roles/webserver/handlers/main.yml
+
+---
+- name: restart apache
+  service:
+    name: apache2
+    state: restarted
+
+🏁 6️⃣ Run the Automation
+cd ~/ansible-web
+ansible-playbook -i inventory.ini deploy.yml
+
+🧪 Test in Browser
+http://<REMOTE_SERVER_IP>
+
+
+You should see your custom web page.

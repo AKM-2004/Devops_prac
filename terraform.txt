@@ -1,0 +1,7 @@
+terraform init : for initialization 
+
+terraform validate : for validation of the code 
+
+terraform plan : for the planning how it will look like 
+
+terraform apply : for applying the file 

@@ -1,0 +1,78 @@
+🧩 FULL PUPPET → NGINX DEPLOYMENT GUIDE (Using site.pp only)
+
+Before starting, ensure Puppet Master ↔ Agent connectivity and certificates are already configured.
+
+1️⃣ Create or Edit Manifest File
+
+Path:
+
+/etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Open:
+
+sudo nano /etc/puppetlabs/code/environments/production/manifests/site.pp
+
+📌 Paste the following working configuration:
+node default {
+
+  # Install NGINX package
+  package { 'nginx':
+    ensure => installed,
+  }
+
+  # Deploy webpage into NGINX default directory
+  file { '/var/www/html/index.html':
+    ensure  => file,
+    owner   => 'www-data',
+    group   => 'www-data',
+    mode    => '0644',
+    content => @("EOF")
+      <html>
+      <head><title>Puppet NGINX Deployment</title></head>
+      <body>
+        <h1>NGINX Installed & Page Deployed via Puppet Master 🎉</h1>
+      </body>
+      </html>
+      EOF
+    require => Package['nginx'],
+  }
+
+  # Start & enable NGINX service
+  service { 'nginx':
+    ensure     => running,
+    enable     => true,
+    require    => File['/var/www/html/index.html'],
+  }
+
+}
+
+
+Save → CTRL + X → Y → ENTER.
+
+2️⃣ Apply Configuration on Agent
+
+On the Puppet Agent, run:
+
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+Expected output:
+
+Package[nginx]/ensure: created
+File[/var/www/html/index.html]/ensure: created
+Service[nginx]/ensure: running
+Applied catalog successfully
+
+3️⃣ Verify Deployment
+🔹 Check the file:
+cat /var/www/html/index.html
+
+🔹 Check NGINX service status:
+systemctl status nginx
+
+
+You should see active (running).
+
+🔹 Test via browser:
+http://<AGENT_PUBLIC_IP>

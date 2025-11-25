@@ -1,0 +1,163 @@
+🛠️ Step 1 — Install Required Packages on Control Machine
+
+Run these commands on your local Linux machine (Ubuntu recommended):
+
+sudo apt update
+sudo apt install ansible python3-pip -y
+pip3 install boto boto3 botocore
+
+
+Verify Ansible:
+
+ansible --version
+
+🔐 Step 2 — Configure AWS Credentials
+
+Run:
+
+aws configure
+
+
+Enter:
+
+Parameter	Example
+AWS Access Key	AKIAxxxx
+AWS Secret Key	XXXXXX
+Default region	us-east-1
+Output format	json
+🔑 Step 3 — Create or Import an SSH Key Pair
+
+This key will be used to access the EC2 instance.
+
+Create key:
+
+ssh-keygen -t rsa -b 4096 -f ~/.ssh/mykey.pem
+chmod 600 ~/.ssh/mykey.pem
+
+
+Upload key to AWS manually or using AWS console (must match the name used in the playbook).
+
+📁 Step 4 — Create the Project Folder
+mkdir ~/ansible-aws-project
+cd ~/ansible-aws-project
+
+📄 Step 5 — Create Inventory File
+
+📌 File Path:
+
+~/ansible-aws-project/inventory.ini
+
+
+Content:
+
+[local]
+localhost
+
+📄 Step 6 — Create Main Ansible Playbook
+
+📌 File Path:
+
+~/ansible-aws-project/aws-ec2-web.yml
+
+
+Paste this fully working playbook:
+
+---
+- name: Launch EC2 Instance and Configure Apache Web Server
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    key_name: mykey
+    region: us-east-1
+    instance_type: t2.micro
+    ami: ami-0c02fb55956c7d316   # Ubuntu 22.04 AMI
+    security_group: ansible-sg
+
+  tasks:
+
+  - name: Create Security Group
+    amazon.aws.ec2_group:
+      name: "{{ security_group }}"
+      description: Allow SSH and HTTP traffic
+      region: "{{ region }}"
+      rules:
+        - proto: tcp
+          from_port: 22
+          to_port: 22
+          cidr_ip: 0.0.0.0/0
+        - proto: tcp
+          from_port: 80
+          to_port: 80
+          cidr_ip: 0.0.0.0/0
+
+  - name: Launch EC2 Instance
+    amazon.aws.ec2:
+      key_name: "{{ key_name }}"
+      instance_type: "{{ instance_type }}"
+      region: "{{ region }}"
+      image: "{{ ami }}"
+      group: "{{ security_group }}"
+      wait: yes
+      count: 1
+    register: ec2_result
+
+  - name: Wait for SSH access
+    wait_for:
+      host: "{{ ec2_result.instances[0].public_ip }}"
+      port: 22
+      timeout: 300
+
+  - name: Add new instance to dynamic inventory
+    add_host:
+      hostname: "{{ ec2_result.instances[0].public_ip }}"
+      groupname: created_ec2
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/{{ key_name }}.pem
+
+- name: Configure Apache on the newly created instance
+  hosts: created_ec2
+  become: yes
+
+  tasks:
+  - name: Update package list
+    apt:
+      update_cache: yes
+
+  - name: Install Apache
+    apt:
+      name: apache2
+      state: present
+
+  - name: Deploy Web Page
+    copy:
+      dest: /var/www/html/index.html
+      content: |
+        <html>
+        <body style="text-align:center;">
+        <h1>🚀 Apache Web Server Deployed Using Ansible</h1>
+        <p>Instance Hostname: {{ ansible_hostname }}</p>
+        </body>
+        </html>
+
+  - name: Ensure Apache Server is running
+    service:
+      name: apache2
+      state: started
+      enabled: yes
+
+- name: Display Public URL
+  hosts: localhost
+  tasks:
+  - debug:
+      msg: "Web Server deployed successfully. Visit: http://{{ hostvars['localhost']['ec2_result'].instances[0].public_ip }}"
+
+▶️ Step 7 — Run the Playbook
+ansible-playbook -i inventory.ini aws-ec2-web.yml
+
+🌍 Step 8 — View the Web Page
+
+The final output will show something like:
+
+"Web Server deployed successfully. Visit: http://54.210.120.88"

@@ -1,0 +1,229 @@
+Understood — you want a complete full step-by-step guide from scratch, assuming you know nothing and want a working Nagios alert email setup for CPU usage above 80%.
+
+🧱 LAB SETUP (Example)
+Role	OS	IP Example
+Nagios Server	Ubuntu 22.04	192.168.1.50
+Remote Host	Ubuntu 22.04	192.168.1.51
+
+You can also do this using AWS EC2 Instances.
+
+✅ STEP 1 — Install Nagios Core on Monitoring Server
+
+Run all commands on the Nagios Server
+
+1️⃣ Update System
+sudo apt update && sudo apt upgrade -y
+
+2️⃣ Install Required Packages
+sudo apt install apache2 php libapache2-mod-php php-gd build-essential unzip wget -y
+
+3️⃣ Create Nagios Users & Groups
+sudo useradd nagios
+sudo groupadd nagcmd
+sudo usermod -a -G nagcmd nagios
+sudo usermod -a -G nagcmd www-data
+
+4️⃣ Download & Install Nagios
+cd /tmp
+wget https://assets.nagios.com/downloads/nagioscore/releases/nagios-4.5.3.tar.gz
+tar -xzf nagios-4.5.3.tar.gz
+cd nagios-4.5.3
+./configure --with-command-group=nagcmd
+make all
+sudo make install
+sudo make install-init
+sudo make install-config
+sudo make install-commandmode
+sudo make install-webconf
+
+5️⃣ Create Nagios Web Login
+sudo htpasswd -c /usr/local/nagios/etc/htpasswd.users nagiosadmin
+
+
+Enter a password (you will use this to log in later).
+
+6️⃣ Restart Apache
+sudo systemctl restart apache2
+
+✅ STEP 2 — Install Nagios Plugins
+cd /tmp
+wget https://nagios-plugins.org/download/nagios-plugins-2.4.6.tar.gz
+tar -xzf nagios-plugins-2.4.6.tar.gz
+cd nagios-plugins-2.4.6
+./configure --with-nagios-user=nagios --with-nagios-group=nagcmd
+make
+sudo make install
+
+✅ STEP 3 — Start Nagios
+sudo systemctl enable nagios
+sudo systemctl start nagios
+
+
+Now open in browser:
+
+http://<Nagios_Server_IP>/nagios
+
+
+Login using:
+
+Username: nagiosadmin
+Password: (your chosen password)
+
+✅ STEP 4 — Install NRPE on Remote Host (Monitored System)
+
+Run these commands on the remote host (192.168.1.51)
+
+1️⃣ Install NRPE
+sudo apt update
+sudo apt install nagios-nrpe-server nagios-plugins sysstat -y
+
+2️⃣ Allow Nagios server in NRPE config
+sudo nano /etc/nagios/nrpe.cfg
+
+
+Find this line:
+
+allowed_hosts=127.0.0.1
+
+
+Change it to:
+
+allowed_hosts=127.0.0.1,192.168.1.50
+
+3️⃣ Create CPU Check Script
+sudo nano /usr/local/nagios/libexec/check_cpu.sh
+
+
+Paste:
+
+#!/bin/bash
+
+CPU_USAGE=$(top -bn1 | grep "Cpu(s)" | awk '{print $2 + $4}')
+CPU_INT=${CPU_USAGE%.*}
+
+if [ "$CPU_INT" -gt 90 ]; then
+  echo "CRITICAL - CPU Usage at ${CPU_INT}%"
+  exit 2
+elif [ "$CPU_INT" -gt 80 ]; then
+  echo "WARNING - CPU Usage at ${CPU_INT}%"
+  exit 1
+else
+  echo "OK - CPU Usage at ${CPU_INT}%"
+  exit 0
+fi
+
+
+Make executable:
+
+sudo chmod +x /usr/local/nagios/libexec/check_cpu.sh
+
+4️⃣ Register Script in NRPE
+
+Open file:
+
+sudo nano /etc/nagios/nrpe.cfg
+
+
+Add this line at bottom:
+
+command[check_cpu]=/usr/local/nagios/libexec/check_cpu.sh
+
+
+Restart NRPE:
+
+sudo systemctl restart nagios-nrpe-server
+
+✅ STEP 5 — Configure Nagios Server to Monitor CPU
+
+Back to Nagios Server
+
+Open host configuration:
+
+sudo nano /usr/local/nagios/etc/servers/remote-host.cfg
+
+
+Add:
+
+define host{
+    use                     linux-server
+    host_name               remote-host
+    alias                   Remote Linux Machine
+    address                 192.168.1.51
+}
+
+define service{
+    use                     generic-service
+    host_name               remote-host
+    service_description     CPU USAGE ALERT
+    check_command           check_nrpe!check_cpu
+    notification_interval   30
+}
+
+✅ STEP 6 — Configure Email Alert
+Install mail service:
+sudo apt install postfix mailutils -y
+
+
+When prompted → Choose:
+
+Internet Site
+
+Edit Contacts File for Alerts
+sudo nano /usr/local/nagios/etc/objects/contacts.cfg
+
+
+Change:
+
+email nagios@localhost
+
+
+To:
+
+email your-email@gmail.com
+
+
+Restart Nagios:
+
+sudo systemctl restart nagios
+
+✅ STEP 7 — Test Alert (Force High CPU)
+
+Run this on remote host:
+
+yes > /dev/null &
+
+
+This increases CPU usage to 90-100%.
+
+Wait 1–3 minutes.
+
+➡ Nagios Web UI will show:
+
+❌ CRITICAL — CPU USAGE ALERT
+or
+⚠ WARNING — CPU USAGE ALERT
+
+✅ STEP 8 — Verify Email Alert Evidence
+
+Check mail logs:
+
+sudo tail -f /var/log/mail.log
+
+
+You should see:
+
+Email sent: NAGIOS ALERT - CPU USAGE CRITICAL on remote-host
+
+
+You will also receive an email like:
+
+Subject: ** CRITICAL: CPU USAGE ALERT on remote-host **
+Message: CPU Usage is at 92%
+
+🟩 RESULT — YOU HAVE SUCCESSFULLY:
+Action	Status
+Installed Nagios	✅
+Configured remote monitoring	✅
+Created custom CPU check	✅
+Enabled email alerts	✅
+Generated and verified alert	✅

@@ -1,0 +1,178 @@
+1️⃣ Set Hostnames
+On Puppet Master:
+sudo hostnamectl set-hostname puppetmaster
+
+On Puppet Agent:
+sudo hostnamectl set-hostname puppet-agent
+
+2️⃣ Configure /etc/hosts on BOTH Machines
+sudo nano /etc/hosts
+
+
+Add entries (replace IPs with real values):
+
+172.31.X.X   puppet puppetmaster puppetmaster.ec2.internal
+172.31.Y.Y   puppet-agent
+
+
+Test from agent:
+
+ping puppet
+
+3️⃣ Install Puppet Repositories
+
+Run on both Master & Agent:
+
+wget https://apt.puppet.com/puppet8-release-focal.deb
+sudo dpkg -i puppet8-release-focal.deb
+sudo apt update
+
+4️⃣ Install Puppet Master
+sudo apt install puppetserver -y
+
+
+Reduce memory for small systems:
+
+sudo sed -i 's/2g/512m/' /etc/default/puppetserver
+
+
+Start service:
+
+sudo systemctl enable --now puppetserver
+
+5️⃣ Install Puppet Agent
+sudo apt install puppet-agent -y
+sudo systemctl restart puppet
+
+6️⃣ Configure Puppet Agent
+
+Edit:
+
+sudo nano /etc/puppetlabs/puppet/puppet.conf
+
+
+Add:
+
+[main]
+certname = puppet-agent
+server = puppet
+environment = production
+
+
+Clear SSL (first run only):
+
+sudo rm -rf /etc/puppetlabs/puppet/ssl
+
+7️⃣ Request Certificate From Agent
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+8️⃣ Approve Certificate on Master
+
+List requests:
+
+sudo /opt/puppetlabs/bin/puppetserver ca list
+
+
+Sign:
+
+sudo /opt/puppetlabs/bin/puppetserver ca sign --certname puppet-agent
+
+9️⃣ Run Agent Again
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+If no errors → communication is successful.
+
+🧱 DEPLOY TEMPLATE-BASED WEBSITE USING PUPPET MODULE
+🔟 Create Module Directory Structure
+sudo mkdir -p /etc/puppetlabs/code/environments/production/modules/webapp/{manifests,templates}
+
+1️⃣1️⃣ Create Template File
+sudo nano /etc/puppetlabs/code/environments/production/modules/webapp/templates/index.html.erb
+
+
+Paste:
+
+<html>
+<head>
+<title>Puppet Web Server</title>
+</head>
+<body>
+  <h1>Welcome to <%= @hostname %> 🎉</h1>
+  <p>This server is part of the "<%= @environment %>" environment.</p>
+  <p>Deployed automatically by Puppet at: <%= Time.now %></p>
+</body>
+</html>
+
+1️⃣2️⃣ Create Module Manifest
+sudo nano /etc/puppetlabs/code/environments/production/modules/webapp/manifests/init.pp
+
+
+Paste:
+
+class webapp {
+
+  $hostname    = $facts['networking']['hostname']
+  $environment = $facts['environment'] ? {
+    undef   => $::environment,
+    default => $facts['environment'],
+  }
+
+  package { 'apache2':
+    ensure => installed,
+  }
+
+  file { '/var/www/html/index.html':
+    ensure  => file,
+    content => template('webapp/index.html.erb'),
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0644',
+    require => Package['apache2'],
+  }
+
+  service { 'apache2':
+    ensure => running,
+    enable => true,
+    require => File['/var/www/html/index.html'],
+  }
+}
+
+1️⃣3️⃣ Assign the Module in site.pp
+
+Edit:
+
+sudo nano /etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Add:
+
+node default {
+  include webapp
+}
+
+1️⃣4️⃣ Apply on Puppet Agent
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+Expected output:
+
+Package[apache2]/ensure: created
+File[/var/www/html/index.html]/content: defined content from template
+Service[apache2]/ensure: running
+Applied catalog successfully
+
+1️⃣5️⃣ Verify on Agent
+systemctl status apache2
+cat /var/www/html/index.html
+
+
+Open in browser:
+
+http://<AGENT_PUBLIC_IP>
+
+
+You will see dynamic content like:
+
+Welcome to puppet-agent 🎉
+This server is part of "production" environment.

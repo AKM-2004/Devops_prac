@@ -1,0 +1,247 @@
+1️⃣ Install Puppet 8 repo (Master & Agent)
+
+Run these on both machines (master and agent):
+
+wget https://apt.puppet.com/puppet8-release-focal.deb
+sudo dpkg -i puppet8-release-focal.deb
+sudo apt update
+
+2️⃣ Install Puppet Server (Master)
+
+On Puppet Master:
+
+sudo apt install puppetserver -y
+
+
+Optional: reduce memory usage if low-RAM server:
+
+sudo sed -i 's/2g/512m/' /etc/default/puppetserver
+
+
+Start and enable the service:
+
+sudo systemctl enable --now puppetserver
+sudo systemctl status puppetserver
+
+
+Status should be active (running).
+
+3️⃣ Install Puppet Agent (Agent)
+
+On Puppet Agent:
+
+sudo apt install puppet-agent -y
+
+
+Enable (optional, for periodic runs later):
+
+sudo systemctl enable puppet
+
+4️⃣ Set hostnames (optional but clean)
+
+On Master:
+
+sudo hostnamectl set-hostname puppetmaster
+
+
+On Agent:
+
+sudo hostnamectl set-hostname puppet-agent
+
+
+Re-login to see prompt updated, or run bash.
+
+5️⃣ Configure /etc/hosts on BOTH machines
+
+This is critical so DNS & certificates work.
+
+On Puppet Master (172.31.29.151)
+
+Edit:
+
+sudo nano /etc/hosts
+
+
+Make sure it has:
+
+127.0.0.1   localhost
+172.31.29.151  puppet puppetmaster puppetmaster.ec2.internal
+172.31.27.121  puppet-agent
+# IPv6 lines can remain as they are
+
+On Puppet Agent (172.31.27.121)
+
+Edit:
+
+sudo nano /etc/hosts
+
+
+Make sure it has:
+
+127.0.0.1   localhost
+172.31.29.151  puppet puppetmaster puppetmaster.ec2.internal
+172.31.27.121  puppet-agent
+# IPv6 lines can remain as they are
+
+
+Test from agent:
+
+ping puppetmaster.ec2.internal
+ping puppet
+ping puppetmaster
+
+
+All should resolve to 172.31.29.151.
+
+6️⃣ Configure Puppet Agent to talk to Master
+
+On Agent, edit Puppet config:
+
+sudo nano /etc/puppetlabs/puppet/puppet.conf
+
+
+Put this:
+
+[main]
+certname = puppet-agent
+server = puppet
+environment = production
+
+
+Save & exit.
+
+If you are redoing things after previous failures, clear old SSL once:
+
+sudo rm -rf /etc/puppetlabs/puppet/ssl
+
+
+Restart agent service:
+
+sudo systemctl restart puppet
+
+7️⃣ Agent: send certificate signing request (CSR)
+
+On Agent:
+
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+You should see:
+
+“Creating a new SSL certificate request for puppet-agent”
+
+“Certificate for puppet-agent has not been signed yet”
+
+That’s correct.
+
+8️⃣ Master: list & sign the agent certificate
+
+On Master, first ensure /etc/hosts is correct (we did that) so puppet resolves.
+
+Then list requests:
+
+sudo /opt/puppetlabs/bin/puppetserver ca list
+
+
+You should see something like:
+
+Requested Certificates:
+    puppet-agent   (SHA256) 3C:32:33:...
+
+
+Sign it:
+
+sudo /opt/puppetlabs/bin/puppetserver ca sign --certname puppet-agent
+
+
+Expected:
+
+Successfully signed certificate request for puppet-agent
+
+9️⃣ Agent: run again and get catalog
+
+On Agent:
+
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+You should now see lines like:
+
+Info: Using environment 'production'
+Info: Retrieving pluginfacts
+Info: Retrieving plugin
+Notice: Requesting catalog from puppetmaster.ec2.internal:8140 (172.31.29.151)
+Notice: Catalog compiled by puppetmaster.ec2.internal
+Info: Applying configuration version '...'
+Notice: Applied catalog in X seconds
+
+
+🎯 At this point, master–agent connection is working.
+
+🔟 Create site.pp manifest on Master
+
+We already confirmed your environment path:
+
+sudo /opt/puppetlabs/bin/puppet config print environmentpath
+# → /etc/puppetlabs/code/environments
+
+
+So manifest directory is:
+
+sudo mkdir -p /etc/puppetlabs/code/environments/production/manifests
+
+
+Create/edit the main manifest:
+
+sudo nano /etc/puppetlabs/code/environments/production/manifests/site.pp
+
+
+Put this inside:
+
+node default {
+  file { '/tmp/puppet_from_master.txt':
+    ensure  => present,
+    mode    => '0644',
+    content => "Puppet Manifest successfully applied from Puppet Master.\n",
+  }
+}
+
+
+Save and exit.
+
+Using node default means any agent (including puppet-agent) will get this config.
+
+1️⃣1️⃣ Apply manifest from Agent
+
+On Agent, run again:
+
+sudo /opt/puppetlabs/bin/puppet agent -t
+
+
+You should see:
+
+Notice: /Stage[main]/Main/Node[default]/File[/tmp/puppet_from_master.txt]/ensure: defined content as '{sha256}...'
+Notice: Applied catalog in X seconds
+
+
+Now verify the file:
+
+cat /tmp/puppet_from_master.txt
+
+
+You should see:
+
+Puppet Manifest successfully applied from Puppet Master.
+
+
+✅ That is your final proof that:
+
+Puppet Master is working
+
+Puppet Agent is connected
+
+Certificates are correct
+
+Manifest is synced and applied
+
+1️⃣2️⃣ (Optional) Enable automatic periodi
